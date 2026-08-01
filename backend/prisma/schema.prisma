@@ -1,0 +1,1107 @@
+// TCS Prisma schema — Hybrid TMS (permits + queue allocation)
+// Soft delete via deletedAt; timestamps on all business entities.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  CONTROLLER
+  SUPERVISOR
+  LOGISTICS_OPERATOR
+  TRANSPORT_COMPANY
+  DRIVER
+  INDIVIDUAL_CARRIER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum DriverStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum VehicleStatus {
+  ACTIVE
+  INACTIVE
+  MAINTENANCE
+}
+
+enum VehicleType {
+  TRACTOR_HEAD
+  TRUCK
+  FLATBED
+  TANKER
+  DUMP_TRUCK
+  REFRIGERATED
+}
+
+enum TrailerType {
+  TRAILER
+  SEMI_TRAILER
+}
+
+enum TrailerBodyType {
+  FLATBED
+  CLOSED_BOX
+  REFRIGERATED
+  TANKER
+  CAR_CARRIER
+  DUMP
+  CONTAINER_CHASSIS
+}
+
+enum TransportRequestStatus {
+  DRAFT
+  PENDING
+  UNDER_REVIEW
+  RETURNED_FOR_REVISION
+  APPROVED
+  REJECTED
+  ASSIGNED
+  LOADING
+  IN_TRANSIT
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum CasePriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum CaseAttachmentType {
+  COMMERCIAL_INVOICE
+  PACKING_LIST
+  CUSTOMS_DECLARATION
+  IMPORT_PERMIT
+  EXPORT_PERMIT
+  HAZARD_CERTIFICATE
+  PHOTO
+  OTHER
+}
+
+enum CaseAttachmentStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum CaseTimelineEventType {
+  CREATED
+  UPDATED
+  SUBMITTED
+  UNDER_REVIEW
+  RETURNED
+  APPROVED
+  REJECTED
+  CANCELLED
+  ATTACHMENT_UPLOADED
+  VEHICLE_ALLOCATED
+  QUEUE_ENTRY
+  PERMIT_ISSUED
+  PERMIT_GENERATED
+  PERMIT_ACTIVATED
+  PERMIT_REVOKED
+  PERMIT_EXPIRED
+  PERMIT_CANCELLED
+  PERMIT_USED
+  DOCUMENT_GENERATED
+  DOCUMENT_PREPARED
+  DOCUMENT_PRINTED
+  DOCUMENT_ISSUED
+  DOCUMENT_IN_USE
+  DOCUMENT_COMPLETED
+  DOCUMENT_CANCELLED
+  DOCUMENT_EXPIRED
+  DOCUMENT_VOIDED
+  DOCUMENT_VERIFIED
+  TRIP_STARTED
+  TRIP_COMPLETED
+  NOTE
+  ALLOCATION_STARTED
+  VEHICLE_ASSIGNED
+  TRAILER_ASSIGNED
+  DRIVER_ASSIGNED
+  ALLOCATION_UPDATED
+  ALLOCATION_CONFIRMED
+  ALLOCATION_CANCELLED
+  QUEUE_JOINED
+  QUEUE_WAITING
+  QUEUE_CALLED
+  QUEUE_NOTIFICATION_SENT
+  QUEUE_PRELIMINARY
+  QUEUE_FINAL
+  QUEUE_READY_FOR_LOADING
+  QUEUE_SKIPPED
+  QUEUE_EXPIRED
+  QUEUE_NO_RESPONSE
+  QUEUE_CANCELLED
+  QUEUE_COMPLETED
+  QUEUE_SUSPENDED
+  QUEUE_RESUMED
+  QUEUE_POSITION_ADJUSTED
+  QUEUE_REOPENED
+}
+
+enum CaseAllocationStatus {
+  WAITING
+  PARTIALLY_ALLOCATED
+  FULLY_ALLOCATED
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum AllocationLineStatus {
+  WAITING
+  ASSIGNED
+  CONFIRMED
+  CANCELLED
+}
+
+enum CaseApprovalActionType {
+  SUBMIT
+  START_REVIEW
+  APPROVE
+  REJECT
+  RETURN
+  CANCEL
+}
+
+enum DeliveryMethod {
+  SINGLE_BATCH
+  PHASED
+}
+
+enum PermitStatus {
+  DRAFT
+  GENERATED
+  ISSUED
+  ACTIVATED
+  USED
+  EXPIRED
+  REVOKED
+  CANCELLED
+  // Legacy values retained for backfill compatibility; app never writes these after Phase 06
+  ACTIVE
+  COMPLETED
+}
+
+enum TransportDocumentStatus {
+  PREPARED
+  GENERATED
+  PRINTED
+  ISSUED
+  IN_USE
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  VOID
+}
+
+enum DocumentPrintType {
+  ORIGINAL
+  DUPLICATE
+  REPLACEMENT
+}
+
+enum DocumentTimelineEventType {
+  PREPARED
+  GENERATED
+  PRINTED
+  ISSUED
+  SCANNED
+  VERIFIED
+  IN_USE
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  VOIDED
+  NOTE
+}
+
+enum VehicleHistoryEventType {
+  // Vehicle lifecycle
+  CREATED
+  UPDATED
+  STATUS_CHANGED
+  SOFT_DELETED
+  // Allocation
+  ALLOCATED
+  REPLACED
+  CONFIRMED
+  CANCELLED
+  REMOVED
+  // Queue
+  JOINED
+  NOTIFIED
+  CALLED
+  PRELIMINARY_ACCEPTED
+  PRELIMINARY_CONFIRMED
+  FINAL_CONFIRMED
+  READY_FOR_LOADING
+  QUEUE_CANCELLED
+  EXPIRED
+  NO_RESPONSE
+  COMPLETED
+  CONVERTED_TO_COMPANY
+  POSITION_CHANGED
+  // Permit (fan-out to assigned vehicles)
+  PERMIT_ISSUED
+  PERMIT_ACTIVATED
+  PERMIT_USED
+  PERMIT_EXPIRED
+  PERMIT_REVOKED
+  // Document
+  DOCUMENT_PREPARED
+  DOCUMENT_GENERATED
+  DOCUMENT_PRINTED
+  DOCUMENT_ISSUED
+  DOCUMENT_IN_USE
+  DOCUMENT_COMPLETED
+  DOCUMENT_CANCELLED
+  DOCUMENT_VOID
+  DOCUMENT_VERIFIED
+  // Future trip (reserved)
+  TRIP_STARTED
+  TRIP_IN_TRANSIT
+  TRIP_ARRIVED
+  TRIP_DELAYED
+  TRIP_COMPLETED
+  TRIP_FAILED
+}
+
+enum AllocationSource {
+  COMPANY
+  INDIVIDUAL
+}
+
+enum SlotStatus {
+  PENDING_ASSIGNMENT
+  PRELIMINARY
+  FINAL_CONFIRMED
+  READY_FOR_LOADING
+  DOCUMENT_ISSUED
+  CANCELLED
+}
+
+enum QueueOfferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  SKIPPED
+}
+
+enum QueueEntryStatus {
+  WAITING
+  CALLED
+  DOCUMENT_ISSUED
+  EXPIRED
+  COMPLETED
+  CANCELLED
+}
+
+enum ObjectionStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  APPROVE
+  REJECT
+  ASSIGN
+  CONFIRM
+  OVERRIDE
+  SKIP
+  SUSPEND
+  RESUME
+  REOPEN
+}
+
+// ---------------------------------------------------------------------------
+// Auth & Users
+// ---------------------------------------------------------------------------
+
+model User {
+  id                String        @id @default(uuid())
+  fullName          String
+  email             String        @unique
+  passwordHash      String
+  phone             String?
+  licenseNumber     String?
+  licenseExpiryDate DateTime?
+  driverStatus      DriverStatus?
+  role              Role
+  status            UserStatus    @default(ACTIVE)
+  companyId         String?
+  company           Company?      @relation(fields: [companyId], references: [id])
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  deletedAt         DateTime?
+
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]           @relation("AuditActor")
+  ownedVehicles     Vehicle[]            @relation("VehicleOwner")
+  transportRequests TransportRequest[]   @relation("RequestCreator")
+  queueEntries      QueueEntry[]
+  queueOffers       QueueOffer[]
+  assignedSlots     RequestVehicleSlot[] @relation("SlotDriver")
+  notifications     Notification[]
+  queueCancellations VehicleQueueCancellation[] @relation("QueueCancelActor")
+  objectionsRaised  Objection[]          @relation("ObjectionRaiser")
+  objectionsHandled Objection[]          @relation("ObjectionHandler")
+  trackingEvents    TrackingEvent[]
+  caseAttachments   TransportCaseAttachment[] @relation("CaseAttachmentUploader")
+  caseTimelineEvents TransportCaseTimelineEvent[] @relation("CaseTimelineActor")
+  caseApprovalActions TransportCaseApprovalAction[] @relation("CaseApprovalActor")
+  vehicleAllocations VehicleAllocation[] @relation("AllocationDriver")
+  allocationsMade    VehicleAllocation[] @relation("AllocationActor")
+  allocationHistories VehicleAllocationHistory[] @relation("AllocationHistoryActor")
+  allocationsConfirmed TransportRequest[] @relation("AllocationConfirmer")
+  queuesSuspended      TransportRequest[] @relation("QueueSuspender")
+  permitsRevoked       Permit[]           @relation("PermitRevoker")
+  documentsIssued      TransportDocument[] @relation("DocumentIssuer")
+  documentsPrinted     TransportDocument[] @relation("DocumentLastPrinter")
+  documentPrintLogs    TransportDocumentPrintLog[] @relation("DocumentPrintActor")
+  documentTimelineEvents TransportDocumentTimelineEvent[] @relation("DocumentTimelineActor")
+  documentsAsDriver    TransportDocument[] @relation("DocumentDriver")
+  vehicleHistoryEvents VehicleHistoryLog[] @relation("VehicleHistoryActor")
+
+  @@index([role])
+  @@index([status])
+  @@index([companyId])
+  @@index([licenseNumber])
+  @@index([driverStatus])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+model AuditLog {
+  id         String      @id @default(uuid())
+  action     AuditAction
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  userId     String?
+  user       User?       @relation("AuditActor", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime    @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Master data
+// ---------------------------------------------------------------------------
+
+model Company {
+  id                 String        @id @default(uuid())
+  name               String
+  registrationNumber String        @unique
+  licenseNumber      String        @unique
+  phone              String?
+  email              String?
+  address            String?
+  status             CompanyStatus @default(ACTIVE)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  deletedAt          DateTime?
+
+  users             User[]
+  vehicles          Vehicle[]
+  transportRequests TransportRequest[]
+  transportDocuments TransportDocument[]
+
+  @@index([status])
+}
+
+model Vehicle {
+  id              String        @id @default(uuid())
+  plateNumber     String        @unique
+  vehicleType     VehicleType
+  capacityTons    Decimal?      @db.Decimal(12, 2)
+  manufactureYear Int
+  status          VehicleStatus @default(ACTIVE)
+  // Fleet intelligence — capability flags drive cargo compatibility
+  supportsTrailer          Boolean @default(false)
+  supportsSemiTrailer      Boolean @default(false)
+  maxGrossWeightTons       Decimal? @db.Decimal(12, 2)
+  maxCargoWeightTons       Decimal? @db.Decimal(12, 2)
+  hazardousCargoAllowed    Boolean  @default(false)
+  liquidCargoAllowed       Boolean  @default(false)
+  refrigeratedCargoAllowed Boolean  @default(false)
+  oversizedCargoAllowed    Boolean  @default(false)
+  businessNotes            String?
+  // Company fleet vehicle OR owner-operator (INDIVIDUAL_CARRIER) vehicle — one of these may be set
+  companyId       String?
+  company         Company?      @relation(fields: [companyId], references: [id])
+  ownerUserId     String?
+  ownerUser       User?         @relation("VehicleOwner", fields: [ownerUserId], references: [id])
+  // Standing FIFO queue membership (null = not in type queue)
+  queuePositionAt    DateTime?
+  queueCancelCount   Int       @default(0)
+  lastQueueCancelAt  DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?
+
+  trailer            Trailer?
+  slots              RequestVehicleSlot[]
+  transportDocuments TransportDocument[]
+  vehicleAllocations VehicleAllocation[]
+  queueOffers        QueueOffer[]
+  queueEntries       QueueEntry[]
+  queueCancellations VehicleQueueCancellation[]
+  historyLogs        VehicleHistoryLog[]
+
+  @@index([companyId])
+  @@index([ownerUserId])
+  @@index([status])
+  @@index([vehicleType])
+  @@index([vehicleType, queuePositionAt])
+}
+
+model CargoCategoryMaster {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  nameEn      String
+  nameAr      String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  transportRequests TransportRequest[]
+  compatibilityRules CargoCompatibilityRule[]
+  transportDocuments TransportDocument[]
+
+  @@index([isActive])
+}
+
+model CargoCompatibilityRule {
+  id                      String              @id @default(uuid())
+  cargoCategoryId         String
+  cargoCategory           CargoCategoryMaster @relation(fields: [cargoCategoryId], references: [id], onDelete: Cascade)
+  // JSON string arrays of VehicleType / TrailerBodyType enum values
+  allowedVehicleTypes     Json
+  allowedTrailerBodyTypes Json
+  requireHazardous        Boolean             @default(false)
+  requireLiquid           Boolean             @default(false)
+  requireRefrigerated     Boolean             @default(false)
+  requireOversized        Boolean             @default(false)
+  requireTrailerBody      Boolean             @default(false)
+  isActive                Boolean             @default(true)
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  @@unique([cargoCategoryId])
+  @@index([isActive])
+}
+
+model Trailer {
+  id              String          @id @default(uuid())
+  trailerNumber   String          @unique
+  trailerType     TrailerType
+  bodyType        TrailerBodyType
+  capacityTons    Decimal?        @db.Decimal(12, 2)
+  manufactureYear Int
+  status          VehicleStatus   @default(ACTIVE)
+  vehicleId       String?         @unique
+  vehicle         Vehicle?        @relation(fields: [vehicleId], references: [id])
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  deletedAt       DateTime?
+
+  vehicleAllocations VehicleAllocation[]
+  transportDocuments TransportDocument[]
+
+  @@index([vehicleId])
+}
+
+model FileObject {
+  id           String   @id @default(uuid())
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  storagePath  String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  customsDeclarations TransportRequest[] @relation("CustomsDeclaration")
+  caseAttachments     TransportCaseAttachment[]
+}
+
+// ---------------------------------------------------------------------------
+// Transport requests & permits
+// ---------------------------------------------------------------------------
+
+model TransportRequest {
+  id            String   @id @default(uuid())
+  requestNumber String   @unique
+  caseNumber    String   @unique
+  companyId     String?
+  company       Company? @relation(fields: [companyId], references: [id])
+  createdById   String?
+  createdBy     User?    @relation("RequestCreator", fields: [createdById], references: [id])
+
+  // Cargo inline — category references bilingual master
+  cargoName                    String
+  cargoCategoryId              String
+  cargoCategory                CargoCategoryMaster @relation(fields: [cargoCategoryId], references: [id])
+  weightTons                   Decimal             @db.Decimal(12, 2)
+  hazardType                   String?
+  hazardClassification         String?
+  cargoDescription             String?
+  packagingType                String?
+  temperatureRequirement       String?
+  specialHandlingInstructions  String?
+
+  pickupLocation         String
+  destination            String
+  loadingLocation        String
+  unloadingLocation      String
+  clearanceCompanyName   String?
+  clearanceCompanyNumber String?
+  locationNotes          String?
+  requestedDeliveryDate  DateTime?
+  estimatedArrivalDate   DateTime?
+
+  numberOfTrucks            Int
+  recommendedVehicleCount   Int?
+  vehicleCountOverridden    Boolean     @default(false)
+  recommendedVehicleType    VehicleType?
+  vehicleType               VehicleType
+  deliveryMethod            DeliveryMethod         @default(SINGLE_BATCH)
+  priority                  CasePriority           @default(NORMAL)
+  status                    TransportRequestStatus @default(DRAFT)
+  rejectionReason           String?
+  returnNote                String?
+
+  allocationStatus          CaseAllocationStatus @default(WAITING)
+  readyForQueue             Boolean              @default(false)
+  individualOffersOpenedAt  DateTime?
+  queueSuspendedAt          DateTime?
+  queueSuspendedById        String?
+  queueSuspendedBy          User?                @relation("QueueSuspender", fields: [queueSuspendedById], references: [id])
+  allocationConfirmedAt     DateTime?
+  allocationConfirmedById   String?
+  allocationConfirmedBy     User?                @relation("AllocationConfirmer", fields: [allocationConfirmedById], references: [id])
+
+  customsDeclarationFileId String?
+  customsDeclarationFile   FileObject? @relation("CustomsDeclaration", fields: [customsDeclarationFileId], references: [id])
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  permit             Permit?
+  slots              RequestVehicleSlot[]
+  queueEntries       QueueEntry[]
+  queueOffers        QueueOffer[]
+  trackingEvents     TrackingEvent[]
+  objections         Objection[]
+  transportDocuments TransportDocument[]
+  attachments        TransportCaseAttachment[]
+  timelineEvents     TransportCaseTimelineEvent[]
+  approvalActions    TransportCaseApprovalAction[]
+  vehicleAllocations VehicleAllocation[]
+  allocationHistories VehicleAllocationHistory[]
+  queueCancellations VehicleQueueCancellation[]
+
+  @@index([companyId])
+  @@index([createdById])
+  @@index([status])
+  @@index([priority])
+  @@index([createdAt])
+  @@index([cargoCategoryId])
+  @@index([caseNumber])
+  @@index([requestedDeliveryDate])
+  @@index([allocationStatus])
+  @@index([readyForQueue])
+  @@index([individualOffersOpenedAt])
+  @@index([queueSuspendedAt])
+  @@index([companyId, status, createdAt])
+}
+
+model TransportCaseAttachment {
+  id                 String               @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest     @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  fileId             String
+  file               FileObject           @relation(fields: [fileId], references: [id])
+  documentType       CaseAttachmentType
+  status             CaseAttachmentStatus @default(ACTIVE)
+  notes              String?
+  uploadedById       String?
+  uploadedBy         User?                @relation("CaseAttachmentUploader", fields: [uploadedById], references: [id])
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  @@index([transportRequestId, status])
+  @@index([fileId])
+}
+
+model TransportCaseTimelineEvent {
+  id                 String                @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest      @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  eventType          CaseTimelineEventType
+  title              String
+  body               String?
+  actorUserId        String?
+  actorUser          User?                 @relation("CaseTimelineActor", fields: [actorUserId], references: [id])
+  metadata           Json?
+  createdAt          DateTime              @default(now())
+
+  @@index([transportRequestId, createdAt])
+}
+
+model TransportCaseApprovalAction {
+  id                 String                 @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest       @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  action             CaseApprovalActionType
+  actorUserId        String
+  actorUser          User                   @relation("CaseApprovalActor", fields: [actorUserId], references: [id])
+  comment            String?
+  reason             String?
+  fromStatus         TransportRequestStatus
+  toStatus           TransportRequestStatus
+  createdAt          DateTime               @default(now())
+
+  @@index([transportRequestId, createdAt])
+}
+
+model Permit {
+  id                 String           @id @default(uuid())
+  permitNumber       String           @unique
+  transportRequestId String           @unique
+  transportRequest   TransportRequest @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  issueDate          DateTime         @default(now())
+  expiryDate         DateTime
+  status             PermitStatus     @default(GENERATED)
+  qrCodeData         String?
+  digitalSignature   String?
+  generatedAt        DateTime?
+  issuedAt           DateTime?
+  activatedAt        DateTime?
+  usedAt             DateTime?
+  completedAt        DateTime?
+  lastVerifiedAt     DateTime?
+  revokedAt          DateTime?
+  revokedById        String?
+  revokedBy          User?            @relation("PermitRevoker", fields: [revokedById], references: [id])
+  revokeReason       String?
+  cancelledAt        DateTime?
+  validationSnapshot Json?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  transportDocuments TransportDocument[]
+
+  @@index([status])
+  @@index([expiryDate])
+  @@index([revokedById])
+  @@index([issuedAt])
+  @@index([status, issuedAt])
+}
+
+model SystemConfig {
+  id    String @id @default(uuid())
+  key   String @unique
+  value String
+}
+
+// ---------------------------------------------------------------------------
+// Queue & allocation
+// ---------------------------------------------------------------------------
+
+model RequestVehicleSlot {
+  id                 String           @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  slotIndex          Int
+  allocationSource   AllocationSource
+  status             SlotStatus       @default(PENDING_ASSIGNMENT)
+  vehicleId          String?
+  vehicle            Vehicle?         @relation(fields: [vehicleId], references: [id])
+  driverUserId       String?
+  driverUser         User?            @relation("SlotDriver", fields: [driverUserId], references: [id])
+  preliminaryAt      DateTime?
+  finalConfirmedAt   DateTime?
+  cancelledAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  queueEntry        QueueEntry?
+  queueOffers       QueueOffer[]
+  transportDocument TransportDocument?
+  vehicleAllocation VehicleAllocation?
+
+  @@unique([transportRequestId, slotIndex])
+  @@index([vehicleId, status])
+  @@index([driverUserId, status])
+  @@index([status])
+  @@index([allocationSource, status])
+}
+
+model QueueOffer {
+  id                 String           @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  slotId             String
+  slot               RequestVehicleSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  vehicleId          String
+  vehicle            Vehicle          @relation(fields: [vehicleId], references: [id])
+  driverUserId       String
+  driverUser         User             @relation(fields: [driverUserId], references: [id])
+  status             QueueOfferStatus @default(PENDING)
+  notifiedAt         DateTime         @default(now())
+  expiresAt          DateTime
+  respondedAt        DateTime?
+  notificationId     String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([status, expiresAt])
+  @@index([transportRequestId, status])
+  @@index([vehicleId, status])
+  @@index([driverUserId, status])
+  @@index([slotId, status])
+  @@index([status, notifiedAt])
+}
+
+model VehicleQueueCancellation {
+  id                 String           @id @default(uuid())
+  vehicleId          String
+  vehicle            Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  transportRequestId String
+  transportRequest   TransportRequest @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  queueEntryId       String?
+  preliminaryAt      DateTime?
+  cancelledAt        DateTime
+  gapSeconds         Int?
+  actorUserId        String?
+  actorUser          User?            @relation("QueueCancelActor", fields: [actorUserId], references: [id])
+  createdAt          DateTime         @default(now())
+
+  @@index([vehicleId, createdAt])
+  @@index([transportRequestId, createdAt])
+}
+
+model VehicleAllocation {
+  id                 String               @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest     @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  slotId             String               @unique
+  slot               RequestVehicleSlot   @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  lineIndex          Int
+  vehicleId          String?
+  vehicle            Vehicle?             @relation(fields: [vehicleId], references: [id])
+  trailerId          String?
+  trailer            Trailer?             @relation(fields: [trailerId], references: [id])
+  driverUserId       String?
+  driverUser         User?                @relation("AllocationDriver", fields: [driverUserId], references: [id])
+  capacityTons       Decimal?             @db.Decimal(12, 2)
+  status             AllocationLineStatus @default(WAITING)
+  notes              String?
+  allocatedAt        DateTime?
+  allocatedById      String?
+  allocatedBy        User?                @relation("AllocationActor", fields: [allocatedById], references: [id])
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  history VehicleAllocationHistory[]
+
+  @@unique([transportRequestId, lineIndex])
+  @@index([transportRequestId, status])
+  @@index([vehicleId])
+  @@index([driverUserId])
+  @@index([trailerId])
+  @@index([allocatedAt])
+}
+
+model VehicleAllocationHistory {
+  id                 String            @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest  @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  allocationId       String
+  allocation         VehicleAllocation @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  previousVehicleId  String?
+  newVehicleId       String?
+  previousTrailerId  String?
+  newTrailerId       String?
+  previousDriverId   String?
+  newDriverId        String?
+  reason             String?
+  actorUserId        String
+  actorUser          User              @relation("AllocationHistoryActor", fields: [actorUserId], references: [id])
+  createdAt          DateTime          @default(now())
+
+  @@index([transportRequestId, createdAt])
+  @@index([allocationId, createdAt])
+}
+
+model QueueEntry {
+  id                 String              @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest    @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  slotId             String?             @unique
+  slot               RequestVehicleSlot? @relation(fields: [slotId], references: [id])
+  driverUserId       String
+  driverUser         User                @relation(fields: [driverUserId], references: [id])
+  vehicleId          String?
+  vehicle            Vehicle?            @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  queueNumber        Int
+  status             QueueEntryStatus    @default(WAITING)
+  calledAt           DateTime?
+  completedAt        DateTime?
+  expiredAt          DateTime?
+  cancelledAt        DateTime?
+  cancelCount        Int                 @default(0)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([transportRequestId, status])
+  @@index([driverUserId])
+  @@index([queueNumber])
+  @@index([status, createdAt])
+  @@index([completedAt])
+  @@index([vehicleId, createdAt])
+  @@index([cancelledAt])
+  @@index([expiredAt])
+}
+
+model TransportDocument {
+  id                 String                  @id @default(uuid())
+  documentNumber     String                  @unique
+  status             TransportDocumentStatus @default(PREPARED)
+  transportRequestId String
+  transportRequest   TransportRequest        @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  permitId           String
+  permit             Permit                  @relation(fields: [permitId], references: [id])
+  // Nullable so VOID docs can release the unique slot for a replacement PREPARED row
+  slotId             String?                 @unique
+  slot               RequestVehicleSlot?     @relation(fields: [slotId], references: [id])
+  voidedSlotId       String?
+  vehicleId          String
+  vehicle            Vehicle                 @relation(fields: [vehicleId], references: [id])
+  trailerId          String?
+  trailer            Trailer?                @relation(fields: [trailerId], references: [id])
+  driverUserId         String?
+  driverUser           User?                   @relation("DocumentDriver", fields: [driverUserId], references: [id])
+  driverName           String?
+  licenseNumberSnapshot String?
+  companyId            String?
+  company            Company?                @relation(fields: [companyId], references: [id])
+  cargoCategoryId    String?
+  cargoCategory      CargoCategoryMaster?    @relation(fields: [cargoCategoryId], references: [id])
+  origin             String
+  destination        String
+  loadingLocation    String?
+  unloadingLocation  String?
+  weightTons         Decimal                 @db.Decimal(12, 2)
+  cargoName          String
+  estimatedDeparture DateTime?
+  estimatedArrival   DateTime?
+  issuedAt           DateTime                @default(now())
+  issuedById         String?
+  issuedBy           User?                   @relation("DocumentIssuer", fields: [issuedById], references: [id])
+  qrCodeData         String?
+  verificationHash   String?
+  printCount         Int                     @default(0)
+  lastPrintedAt      DateTime?
+  lastPrintedById    String?
+  lastPrintedBy      User?                   @relation("DocumentLastPrinter", fields: [lastPrintedById], references: [id])
+  preparedAt         DateTime?
+  verificationCount  Int                     @default(0)
+  lastVerifiedAt     DateTime?
+  generatedAt        DateTime?
+  printedAt          DateTime?
+  officiallyIssuedAt DateTime?
+  inUseAt            DateTime?
+  completedAt        DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  voidedAt           DateTime?
+  voidReason         String?
+  notes              String?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  printLogs      TransportDocumentPrintLog[]
+  timelineEvents TransportDocumentTimelineEvent[]
+
+  @@index([transportRequestId])
+  @@index([permitId])
+  @@index([status])
+  @@index([companyId])
+  @@index([vehicleId])
+  @@index([driverUserId])
+  @@index([issuedAt])
+  @@index([voidedSlotId])
+  @@index([createdAt])
+  @@index([printedAt])
+  @@index([companyId, officiallyIssuedAt])
+}
+
+model VehicleHistoryLog {
+  id                   String                  @id @default(uuid())
+  vehicleId            String
+  vehicle              Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  plateNumberSnapshot  String
+  eventType            VehicleHistoryEventType
+  eventTitle           String
+  eventDescription     String?
+  referenceType        String?
+  referenceId          String?
+  transportRequestId   String?
+  allocationId         String?
+  queueEntryId         String?
+  permitId             String?
+  transportDocumentId  String?
+  actorUserId          String?
+  actorUser            User?                   @relation("VehicleHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  companyId            String?
+  ownerTypeSnapshot    String?
+  metadata             Json?
+  occurredAt           DateTime                @default(now())
+  createdAt            DateTime                @default(now())
+
+  @@index([vehicleId, occurredAt])
+  @@index([plateNumberSnapshot])
+  @@index([eventType])
+  @@index([referenceType, referenceId])
+  @@index([transportRequestId])
+  @@index([permitId])
+  @@index([transportDocumentId])
+  @@index([queueEntryId])
+  @@index([occurredAt])
+  @@index([companyId, occurredAt])
+}
+
+model TransportDocumentPrintLog {
+  id           String            @id @default(uuid())
+  documentId   String
+  document     TransportDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  printedById  String?
+  printedBy    User?             @relation("DocumentPrintActor", fields: [printedById], references: [id])
+  printedAt    DateTime          @default(now())
+  printType    DocumentPrintType
+  reason       String?
+  printerLabel String?
+
+  @@index([documentId, printedAt])
+  @@index([printedById])
+}
+
+model TransportDocumentTimelineEvent {
+  id           String                     @id @default(uuid())
+  documentId   String
+  document     TransportDocument          @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  eventType    DocumentTimelineEventType
+  title        String
+  body         String?
+  actorUserId  String?
+  actorUser    User?                      @relation("DocumentTimelineActor", fields: [actorUserId], references: [id])
+  metadata     Json?
+  createdAt    DateTime                   @default(now())
+
+  @@index([documentId, createdAt])
+  @@index([eventType])
+}
+
+model TrackingEvent {
+  id                 String           @id @default(uuid())
+  transportRequestId String
+  transportRequest   TransportRequest @relation(fields: [transportRequestId], references: [id], onDelete: Cascade)
+  status             String
+  location           String?
+  latitude           Decimal?         @db.Decimal(10, 7)
+  longitude          Decimal?         @db.Decimal(10, 7)
+  notes              String?
+  userId             String?
+  user               User?            @relation(fields: [userId], references: [id])
+  createdAt          DateTime         @default(now())
+
+  @@index([transportRequestId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  link      String?
+  metadata  Json?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+model Objection {
+  id                 String            @id @default(uuid())
+  transportRequestId String?
+  transportRequest   TransportRequest? @relation(fields: [transportRequestId], references: [id])
+  raisedById         String
+  raisedBy           User              @relation("ObjectionRaiser", fields: [raisedById], references: [id])
+  handledById        String?
+  handledBy          User?             @relation("ObjectionHandler", fields: [handledById], references: [id])
+  subject            String
+  description        String
+  vehiclePlate       String?
+  status             ObjectionStatus   @default(OPEN)
+  resolutionNote     String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([status])
+  @@index([transportRequestId])
+}

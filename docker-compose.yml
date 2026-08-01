@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tcs-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tcs
+      POSTGRES_PASSWORD: tcs_secret
+      POSTGRES_DB: tcs
+    ports:
+      - '5433:5432'
+    volumes:
+      - tcs_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U tcs -d tcs']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  tcs_pg_data:

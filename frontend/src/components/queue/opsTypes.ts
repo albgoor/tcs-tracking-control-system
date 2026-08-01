@@ -1,0 +1,64 @@
+export type OpsFlags = {
+  longWait?: boolean;
+  expiredOffer?: boolean;
+  stuck?: boolean;
+  repeatCancels?: boolean;
+} | null;
+
+export type OpsRow = {
+  id: string;
+  rowKind: string;
+  transportRequestId?: string | null;
+  requestNumber?: string | null;
+  caseNumber?: string | null;
+  slotId?: string | null;
+  queueEntryId?: string | null;
+  offerId?: string | null;
+  vehicleId?: string | null;
+  permitId?: string | null;
+  documentId?: string | null;
+  queuePosition?: number | null;
+  queueNumber?: number | null;
+  plateNumber?: string | null;
+  trailerPlate?: string | null;
+  vehicleType?: string | null;
+  driver?: { id?: string; fullName?: string } | null;
+  company?: { id?: string; name?: string } | null;
+  cargoName?: string | null;
+  cargoCategoryId?: string | null;
+  weightTons?: number | string | null;
+  permitNumber?: string | null;
+  permitStatus?: string | null;
+  documentNumber?: string | null;
+  documentStatus?: string | null;
+  loadingLocation?: string | null;
+  assignedOperatorName?: string | null;
+  confirmationStep?: string | null;
+  waitingSince?: string | null;
+  waitingSeconds?: number | null;
+  expectedCallAt?: string | null;
+  expiresAt?: string | null;
+  status?: string;
+  currentStep?: string;
+  readyForLoading?: boolean;
+  queueSuspended?: boolean;
+  flags?: OpsFlags;
+};
+
+export type OpsDashboardCards = {
+  waitingVehicles?: number;
+  calledVehicles?: number;
+  readyForLoading?: number;
+  loadingVehicles?: number;
+  todaysCompleted?: number;
+  cancelledToday?: number;
+  expiredCalls?: number;
+  averageWaitingSeconds?: number;
+  averageLoadingSeconds?: number;
+  activeVehicles?: number;
+  documentIssued?: number;
+  todaysQueueEntries?: number;
+  averageQueueLength?: number;
+  queueUtilizationPercent?: number;
+  [key: string]: number | undefined;
+};
